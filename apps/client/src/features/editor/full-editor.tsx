@@ -21,7 +21,7 @@ import DraftRestoreNotification from "@/features/editor/components/draft-restore
 import {
   draftAtom,
   showDraftRestoreAtom,
-} from "@/features/editor/atoms/editor-atoms";
+} from "@/features/editor/atoms/draft-atoms";
 import { getDraft, hasDraft, clearExpiredDrafts } from "@/features/editor/services/draft-service";
 
 const MemoizedTitleEditor = React.memo(TitleEditor);
@@ -59,8 +59,8 @@ export function FullEditor({
   updatedAt,
 }: FullEditorProps) {
   const [user] = useAtom(userAtom);
-  const [, setDraft] = useAtom(draftAtom);
-  const [, setShowDraftRestore] = useAtom(showDraftRestoreAtom);
+  const [, setDraft] = useAtom(draftAtom) as [any, (value: any) => void];
+  const [, setShowDraftRestore] = useAtom(showDraftRestoreAtom) as [boolean, (value: boolean) => void];
   const fullPageWidth = user.settings?.preferences?.fullPageWidth;
 
   useEffect(() => {
