@@ -1,11 +1,13 @@
 import React from "react";
 import { useAtom, useAtomValue } from "jotai";
 import {
-  draftAtom,
-  showDraftRestoreAtom,
   pageEditorAtom,
   titleEditorAtom,
 } from "@/features/editor/atoms/editor-atoms";
+import {
+  draftAtom,
+  showDraftRestoreAtom,
+} from "@/features/editor/atoms/draft-atoms";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -27,8 +29,8 @@ export default function DraftRestoreNotification({
   onRestore,
 }: DraftRestoreNotificationProps) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useAtom(draftAtom);
-  const [showDraftRestore, setShowDraftRestore] = useAtom(showDraftRestoreAtom);
+  const [draft, setDraft] = useAtom(draftAtom) as [any, (value: any) => void];
+  const [showDraftRestore, setShowDraftRestore] = useAtom(showDraftRestoreAtom) as [boolean, (value: boolean) => void];
   const pageEditor = useAtomValue(pageEditorAtom);
   const titleEditor = useAtomValue(titleEditorAtom);
 
