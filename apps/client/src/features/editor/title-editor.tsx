@@ -27,6 +27,7 @@ import localEmitter from "@/lib/local-emitter.ts";
 import { currentUserAtom } from "@/features/user/atoms/current-user-atom.ts";
 import { PageEditMode } from "@/features/user/types/user.types.ts";
 import { searchSpotlight } from "@/features/search/constants.ts";
+import { saveDraft, deleteDraft, getDraft } from "@/features/editor/services/draft-service";
 
 export interface TitleEditorProps {
   pageId: string;
@@ -34,6 +35,7 @@ export interface TitleEditorProps {
   title: string;
   spaceSlug: string;
   editable: boolean;
+  updatedAt: Date;
 }
 
 export function TitleEditor({
@@ -42,6 +44,7 @@ export function TitleEditor({
   title,
   spaceSlug,
   editable,
+  updatedAt,
 }: TitleEditorProps) {
   const { t } = useTranslation();
   const { mutateAsync: updateTitlePageMutationAsync } =
@@ -82,6 +85,7 @@ export function TitleEditor({
     },
     onUpdate({ editor }) {
       debounceUpdate();
+      saveDraftToLocal();
     },
     editable: editable,
     content: title,
@@ -110,6 +114,25 @@ export function TitleEditor({
     const pageSlug = buildPageUrl(spaceSlug, slugId, title, anchorId);
     navigate(pageSlug, { replace: true });
   }, [title]);
+
+  const saveDraftToLocal = useDebouncedCallback(() => {
+    if (!titleEditor || !editable) return;
+    
+    const currentTitle = titleEditor.getText();
+    const existingDraft = getDraft(pageId);
+    
+    const draftTitle = existingDraft?.title || title;
+    const draftContent = existingDraft?.content || null;
+    
+    if (currentTitle !== draftTitle || draftContent) {
+      saveDraft(
+        pageId,
+        currentTitle,
+        draftContent,
+        updatedAt.toISOString()
+      );
+    }
+  }, 500);
 
   const saveTitle = useCallback(() => {
     if (!titleEditor || activePageId !== pageId) return;
@@ -141,6 +164,7 @@ export function TitleEditor({
       if (page.title !== titleEditor.getText()) return;
 
       updatePageData(page);
+      deleteDraft(pageId);
 
       localEmitter.emit("message", event);
       emit(event);

@@ -1,5 +1,5 @@
 import classes from "@/features/editor/styles/editor.module.css";
-import React from "react";
+import React, { useEffect } from "react";
 import { TitleEditor } from "@/features/editor/title-editor";
 import PageEditor from "@/features/editor/page-editor";
 import {
@@ -17,6 +17,12 @@ import { CustomAvatar } from "@/components/ui/custom-avatar.tsx";
 import { PageVerificationBadge } from "@/ee/page-verification";
 import { useTranslation } from "react-i18next";
 import { IContributor } from "@/features/page/types/page.types.ts";
+import DraftRestoreNotification from "@/features/editor/components/draft-restore-notification.tsx";
+import {
+  draftAtom,
+  showDraftRestoreAtom,
+} from "@/features/editor/atoms/editor-atoms";
+import { getDraft, hasDraft, clearExpiredDrafts } from "@/features/editor/services/draft-service";
 
 const MemoizedTitleEditor = React.memo(TitleEditor);
 const MemoizedPageEditor = React.memo(PageEditor);
@@ -37,6 +43,7 @@ export interface FullEditorProps {
   creator?: PageCreator;
   contributors?: IContributor[];
   canComment?: boolean;
+  updatedAt: Date;
 }
 
 export function FullEditor({
@@ -49,9 +56,24 @@ export function FullEditor({
   creator,
   contributors,
   canComment,
+  updatedAt,
 }: FullEditorProps) {
   const [user] = useAtom(userAtom);
+  const [, setDraft] = useAtom(draftAtom);
+  const [, setShowDraftRestore] = useAtom(showDraftRestoreAtom);
   const fullPageWidth = user.settings?.preferences?.fullPageWidth;
+
+  useEffect(() => {
+    clearExpiredDrafts();
+    
+    if (!editable) return;
+
+    const draft = getDraft(pageId);
+    if (draft && hasDraft(pageId, updatedAt.toISOString())) {
+      setDraft(draft);
+      setShowDraftRestore(true);
+    }
+  }, [pageId, editable, updatedAt, setDraft, setShowDraftRestore]);
 
   return (
     <Container
@@ -59,12 +81,14 @@ export function FullEditor({
       size={!fullPageWidth && 900}
       className={classes.editor}
     >
+      <DraftRestoreNotification pageId={pageId} />
       <MemoizedTitleEditor
         pageId={pageId}
         slugId={slugId}
         title={title}
         spaceSlug={spaceSlug}
         editable={editable}
+        updatedAt={updatedAt}
       />
       <PageByline
         creator={creator}
@@ -76,6 +100,7 @@ export function FullEditor({
         editable={editable}
         content={content}
         canComment={canComment}
+        updatedAt={updatedAt}
       />
     </Container>
   );
