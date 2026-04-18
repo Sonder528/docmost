@@ -1,8 +1,10 @@
 import React from "react";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import {
   draftAtom,
   showDraftRestoreAtom,
+  pageEditorAtom,
+  titleEditorAtom,
 } from "@/features/editor/atoms/editor-atoms";
 import { useTranslation } from "react-i18next";
 import {
@@ -14,9 +16,6 @@ import {
 } from "@mantine/core";
 import { IconX, IconRestore } from "@tabler/icons-react";
 import { deleteDraft } from "@/features/editor/services/draft-service";
-import { pageEditorAtom, titleEditorAtom } from "@/features/editor/atoms/editor-atoms";
-import { useAtomValue } from "jotai";
-import { useDebouncedCallback } from "@mantine/hooks";
 
 interface DraftRestoreNotificationProps {
   pageId: string;
