@@ -110,6 +110,7 @@ function PageContent({ pageSlug }: { pageSlug: string | undefined }) {
           creator={page.creator}
           contributors={page.contributors}
           canComment={canComment}
+          updatedAt={page.updatedAt}
         />
         <MemoizedHistoryModal pageId={page.id} />
       </div>

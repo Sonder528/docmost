@@ -26,12 +26,14 @@ import {
   collabExtensions,
   mainExtensions,
 } from "@/features/editor/extensions/extensions";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import useCollaborationUrl from "@/features/editor/hooks/use-collaboration-url";
 import { currentUserAtom } from "@/features/user/atoms/current-user-atom";
 import {
   pageEditorAtom,
   yjsConnectionStatusAtom,
+  draftAtom,
+  titleEditorAtom,
 } from "@/features/editor/atoms/editor-atoms";
 import { asideStateAtom } from "@/components/layouts/global/hooks/atoms/sidebar-atom";
 import {
@@ -71,12 +73,14 @@ import { useEditorScroll } from "./hooks/use-editor-scroll";
 import { EditorAiMenu } from "@/ee/ai/components/editor/ai-menu/ai-menu";
 import { EditorLinkMenu } from "@/features/editor/components/link/link-menu";
 import ColumnsMenu from "@/features/editor/components/columns/columns-menu.tsx";
+import { saveDraft, getDraft, deleteDraft } from "@/features/editor/services/draft-service";
 
 interface PageEditorProps {
   pageId: string;
   editable: boolean;
   content: any;
   canComment?: boolean;
+  updatedAt: Date;
 }
 
 export default function PageEditor({
@@ -84,6 +88,7 @@ export default function PageEditor({
   editable,
   content,
   canComment,
+  updatedAt,
 }: PageEditorProps) {
   const collaborationURL = useCollaborationUrl();
   const isComponentMounted = useRef(false);
@@ -95,6 +100,7 @@ export default function PageEditor({
 
   const [currentUser] = useAtom(currentUserAtom);
   const [, setEditor] = useAtom(pageEditorAtom);
+  const titleEditor = useAtomValue(titleEditorAtom);
   const [, setAsideState] = useAtom(asideStateAtom);
   const [, setActiveCommentId] = useAtom(activeCommentIdAtom);
   const [showCommentPopup, setShowCommentPopup] = useAtom(showCommentPopupAtom);
@@ -293,6 +299,8 @@ export default function PageEditor({
         const editorJson = editor.getJSON();
         //update local page cache to reduce flickers
         debouncedUpdateContent(editorJson);
+        //save draft to local storage
+        saveDraftToLocal(editorJson);
       },
     },
     [pageId, editable, extensions],
@@ -316,6 +324,25 @@ export default function PageEditor({
       });
     }
   }, 3000);
+
+  const saveDraftToLocal = useDebouncedCallback((newContent: any) => {
+    if (!editable) return;
+    
+    const existingDraft = getDraft(pageId);
+    const currentTitle = titleEditor?.getText() || "";
+    
+    const draftTitle = existingDraft?.title || currentTitle;
+    const draftContent = newContent;
+    
+    if (draftContent) {
+      saveDraft(
+        pageId,
+        draftTitle,
+        draftContent,
+        updatedAt.toISOString()
+      );
+    }
+  }, 1000);
 
   const handleActiveCommentEvent = (event) => {
     const { commentId, resolved } = event.detail;
