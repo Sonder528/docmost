@@ -108,3 +108,13 @@
 [role="treeitem"] {
     padding-bottom: 2px;
 }
+
+.searchHighlight {
+    background-color: light-dark(var(--mantine-color-yellow-2), var(--mantine-color-yellow-6));
+    border-radius: 2px;
+    padding: 0 2px;
+}
+
+.searchContainer {
+    padding: 0 8px 8px 8px;
+}
