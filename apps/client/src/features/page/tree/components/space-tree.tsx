@@ -13,7 +13,7 @@ import {
   usePageQuery,
   useUpdatePageMutation,
 } from "@/features/page/queries/page-query.ts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import classes from "@/features/page/tree/styles/tree.module.css";
 import { ActionIcon, Box, Menu, rem, Text, TextInput } from "@mantine/core";
@@ -37,7 +37,7 @@ import {
 import {
   appendNodeChildrenAtom,
   treeDataAtom,
-  getTreeStateForSpaceAtom,
+  treeStateBySpaceAtom,
   setTreeStateForSpaceAtom,
 } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import clsx from "clsx";
@@ -134,11 +134,11 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch] = useDebouncedValue(searchInput, 200);
   
-  const getTreeStateForSpace = useAtomValue(getTreeStateForSpaceAtom);
+  const treeStateBySpace = useAtomValue(treeStateBySpaceAtom);
   const setTreeStateForSpace = useSetAtom(setTreeStateForSpaceAtom);
   
-  const savedState = getTreeStateForSpace(spaceId);
-  const [openTreeNodes, setOpenTreeNodes] = useState<OpenMap>(savedState.openState);
+  const defaultTreeState = { openState: {} as OpenMap, scrollTop: 0 };
+  const currentTreeState = treeStateBySpace[spaceId] || defaultTreeState;
   
   const rootElement = useRef<HTMLDivElement>();
   const [isRootReady, setIsRootReady] = useState(false);
@@ -183,11 +183,6 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
       scrollListenerRef.current.remove();
     };
   }, [spaceId, saveStateForSpace]);
-
-  useEffect(() => {
-    const savedState = getTreeStateForSpace(spaceId);
-    setOpenTreeNodes(savedState.openState);
-  }, [spaceId, getTreeStateForSpace]);
 
   useEffect(() => {
     if (hasNextPage && !isFetching) {
@@ -296,20 +291,18 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
   const unfilteredData = data.filter((node) => node?.spaceId === spaceId);
   const searchFilteredData = filterTreeByTitle(unfilteredData, debouncedSearch);
   
-  const [effectiveOpenState, setEffectiveOpenState] = useState<OpenMap>(openTreeNodes);
-  
-  useEffect(() => {
+  const effectiveOpenState = useMemo(() => {
     if (debouncedSearch.trim()) {
       const ancestorIds = getAncestorIdsToOpen(unfilteredData, debouncedSearch);
       const searchOpenState: OpenMap = {};
       ancestorIds.forEach((id) => {
         searchOpenState[id] = true;
       });
-      setEffectiveOpenState({ ...openTreeNodes, ...searchOpenState });
+      return { ...currentTreeState.openState, ...searchOpenState };
     } else {
-      setEffectiveOpenState(openTreeNodes);
+      return currentTreeState.openState;
     }
-  }, [debouncedSearch, openTreeNodes, unfilteredData]);
+  }, [debouncedSearch, currentTreeState.openState, unfilteredData]);
 
   const displayData = debouncedSearch.trim() ? searchFilteredData : unfilteredData;
   const scrollListenerRef = useRef<{ element: HTMLElement | null; remove: () => void }>({ element: null, remove: () => {} });
@@ -354,14 +347,14 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
       };
 
       const currentSpaceId = spaceIdRef.current;
-      const currentState = getTreeStateForSpace(currentSpaceId);
-      if (currentState.scrollTop !== undefined && !debouncedSearch.trim()) {
+      const scrollTargetState = treeStateBySpace[currentSpaceId];
+      if (scrollTargetState?.scrollTop !== undefined && !debouncedSearch.trim()) {
         requestAnimationFrame(() => {
-          container.scrollTop = currentState.scrollTop;
+          container.scrollTop = scrollTargetState.scrollTop;
         });
       }
     }
-  }, [getScrollContainer, getTreeStateForSpace, debouncedSearch, setTreeStateForSpace]);
+  }, [getScrollContainer, treeStateBySpace, debouncedSearch, setTreeStateForSpace]);
 
   useEffect(() => {
     if (isRootReady && isDataLoaded) {
@@ -391,14 +384,11 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
   const handleToggle = () => {
     const newOpenState = treeApiRef.current?.openState;
     const currentSpaceId = spaceIdRef.current;
-    if (newOpenState) {
-      setOpenTreeNodes(newOpenState);
-      if (!debouncedSearch.trim()) {
-        setTreeStateForSpace({
-          spaceId: currentSpaceId,
-          updates: { openState: newOpenState },
-        });
-      }
+    if (newOpenState && !debouncedSearch.trim()) {
+      setTreeStateForSpace({
+        spaceId: currentSpaceId,
+        updates: { openState: newOpenState },
+      });
     }
   };
 
