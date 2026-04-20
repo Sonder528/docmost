@@ -216,3 +216,114 @@ export function mergeRootTrees(
 
   return sortPositionKeys(merged);
 }
+
+export function filterTreeByTitle(
+  nodes: SpaceTreeNode[],
+  searchTerm: string,
+): SpaceTreeNode[] {
+  if (!searchTerm.trim()) {
+    return nodes;
+  }
+
+  const lowerSearchTerm = searchTerm.toLowerCase();
+
+  function nodeMatches(node: SpaceTreeNode): boolean {
+    return node.name?.toLowerCase().includes(lowerSearchTerm) ?? false;
+  }
+
+  function hasMatchingDescendant(node: SpaceTreeNode): boolean {
+    if (!node.children || node.children.length === 0) {
+      return false;
+    }
+    return node.children.some((child) => 
+      nodeMatches(child) || hasMatchingDescendant(child)
+    );
+  }
+
+  function filterNode(node: SpaceTreeNode): SpaceTreeNode | null {
+    const matches = nodeMatches(node);
+    const hasMatchInChildren = hasMatchingDescendant(node);
+
+    if (!matches && !hasMatchInChildren) {
+      return null;
+    }
+
+    let filteredChildren: SpaceTreeNode[] = [];
+    if (node.children && node.children.length > 0) {
+      filteredChildren = node.children
+        .map(filterNode)
+        .filter((n): n is SpaceTreeNode => n !== null);
+    }
+
+    return {
+      ...node,
+      children: filteredChildren,
+    };
+  }
+
+  return nodes
+    .map(filterNode)
+    .filter((n): n is SpaceTreeNode => n !== null);
+}
+
+export function getMatchingNodeIds(
+  nodes: SpaceTreeNode[],
+  searchTerm: string,
+): Set<string> {
+  if (!searchTerm.trim()) {
+    return new Set();
+  }
+
+  const lowerSearchTerm = searchTerm.toLowerCase();
+  const matchingIds = new Set<string>();
+
+  function traverse(node: SpaceTreeNode) {
+    if (node.name?.toLowerCase().includes(lowerSearchTerm)) {
+      matchingIds.add(node.id);
+    }
+    if (node.children) {
+      node.children.forEach(traverse);
+    }
+  }
+
+  nodes.forEach(traverse);
+  return matchingIds;
+}
+
+export function getAncestorIdsToOpen(
+  nodes: SpaceTreeNode[],
+  searchTerm: string,
+): Set<string> {
+  if (!searchTerm.trim()) {
+    return new Set();
+  }
+
+  const lowerSearchTerm = searchTerm.toLowerCase();
+  const ancestorIds = new Set<string>();
+
+  function traverse(
+    node: SpaceTreeNode,
+    ancestors: SpaceTreeNode[] = [],
+  ): boolean {
+    const matches = node.name?.toLowerCase().includes(lowerSearchTerm);
+
+    if (matches) {
+      ancestors.forEach((a) => ancestorIds.add(a.id));
+      return true;
+    }
+
+    if (node.children && node.children.length > 0) {
+      const hasMatchInChildren = node.children.some((child) =>
+        traverse(child, [...ancestors, node]),
+      );
+      if (hasMatchInChildren) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  nodes.forEach((node) => traverse(node));
+  return ancestorIds;
+}

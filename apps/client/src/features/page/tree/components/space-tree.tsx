@@ -5,7 +5,7 @@ import {
   TreeApi,
   SimpleTree,
 } from "react-arborist";
-import { atom, useAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { treeApiAtom } from "@/features/page/tree/atoms/tree-api-atom.ts";
 import {
   fetchAllAncestorChildren,
@@ -13,10 +13,10 @@ import {
   usePageQuery,
   useUpdatePageMutation,
 } from "@/features/page/queries/page-query.ts";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import classes from "@/features/page/tree/styles/tree.module.css";
-import { ActionIcon, Box, Menu, rem, Text } from "@mantine/core";
+import { ActionIcon, Box, Menu, rem, Text, TextInput } from "@mantine/core";
 import {
   IconArrowRight,
   IconChevronDown,
@@ -28,13 +28,18 @@ import {
   IconLink,
   IconPlus,
   IconPointFilled,
+  IconSearch,
   IconStar,
   IconStarFilled,
   IconTrash,
+  IconX,
 } from "@tabler/icons-react";
 import {
   appendNodeChildrenAtom,
   treeDataAtom,
+  getTreeStateForSpaceAtom,
+  setTreeStateForSpaceAtom,
+  treeSearchTermAtom,
 } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import clsx from "clsx";
 import EmojiPicker from "@/components/ui/emoji-picker.tsx";
@@ -43,6 +48,9 @@ import {
   appendNodeChildren,
   buildTree,
   buildTreeWithChildren,
+  filterTreeByTitle,
+  getAncestorIdsToOpen,
+  getMatchingNodeIds,
   mergeRootTrees,
   updateTreeNodeIcon,
 } from "@/features/page/tree/utils/utils.ts";
@@ -55,7 +63,7 @@ import {
 import { IPage, SidebarPagesParams } from "@/features/page/types/page.types.ts";
 import { queryClient } from "@/main.tsx";
 import { OpenMap } from "react-arborist/dist/main/state/open-slice";
-import { useDisclosure, useElementSize, useMergedRef } from "@mantine/hooks";
+import { useDisclosure, useElementSize, useMergedRef, useDebouncedValue } from "@mantine/hooks";
 import { useClipboard } from "@/hooks/use-clipboard";
 import { dfs } from "react-arborist/dist/module/utils";
 import { useQueryEmit } from "@/features/websocket/use-query-emit.ts";
@@ -78,7 +86,36 @@ interface SpaceTreeProps {
   readOnly: boolean;
 }
 
-const openTreeNodesAtom = atom<OpenMap>({});
+function highlightText(text: string, searchTerm: string): React.ReactNode {
+  if (!searchTerm.trim()) {
+    return text;
+  }
+
+  const lowerText = text.toLowerCase();
+  const lowerSearch = searchTerm.toLowerCase();
+  const parts: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let index = lowerText.indexOf(lowerSearch);
+
+  while (index !== -1) {
+    if (index > lastIndex) {
+      parts.push(text.slice(lastIndex, index));
+    }
+    parts.push(
+      <span key={index} className={classes.searchHighlight}>
+        {text.slice(index, index + searchTerm.length)}
+      </span>
+    );
+    lastIndex = index + searchTerm.length;
+    index = lowerText.indexOf(lowerSearch, lastIndex);
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+
+  return parts.length > 0 ? parts : text;
+}
 
 export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
   const { t } = useTranslation();
@@ -95,7 +132,16 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
   });
   const [, setTreeApi] = useAtom<TreeApi<SpaceTreeNode>>(treeApiAtom);
   const treeApiRef = useRef<TreeApi<SpaceTreeNode>>();
-  const [openTreeNodes, setOpenTreeNodes] = useAtom<OpenMap>(openTreeNodesAtom);
+  
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch] = useDebouncedValue(searchInput, 200);
+  
+  const getTreeStateForSpace = useAtomValue(getTreeStateForSpaceAtom);
+  const setTreeStateForSpace = useSetAtom(setTreeStateForSpaceAtom);
+  
+  const savedState = getTreeStateForSpace(spaceId);
+  const [openTreeNodes, setOpenTreeNodes] = useState<OpenMap>(savedState.openState);
+  
   const rootElement = useRef<HTMLDivElement>();
   const [isRootReady, setIsRootReady] = useState(false);
   const { ref: sizeRef, width, height } = useElementSize();
@@ -112,9 +158,24 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
     pageId: extractPageSlugId(pageSlug),
   });
 
+  const saveOpenState = useCallback(() => {
+    if (treeApiRef.current?.openState) {
+      setTreeStateForSpace({
+        spaceId,
+        updates: { openState: treeApiRef.current.openState },
+      });
+    }
+  }, [spaceId, setTreeStateForSpace]);
+
   useEffect(() => {
     setIsDataLoaded(false);
+    setSearchInput("");
   }, [spaceId]);
+
+  useEffect(() => {
+    const savedState = getTreeStateForSpace(spaceId);
+    setOpenTreeNodes(savedState.openState);
+  }, [spaceId, getTreeStateForSpace]);
 
   useEffect(() => {
     if (hasNextPage && !isFetching) {
@@ -128,14 +189,11 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
       const treeData = buildTree(allItems);
 
       setData((prev) => {
-        // fresh space; full reset
         if (prev.length === 0 || prev[0]?.spaceId !== spaceId) {
           setIsDataLoaded(true);
-          setOpenTreeNodes({});
           return treeData;
         }
 
-        // same space; append only missing roots
         setIsDataLoaded(true);
         return mergeRootTrees(prev, treeData);
       });
@@ -223,26 +281,148 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
     }
   }, [currentPage?.id]);
 
-  // Clean up tree API on unmount
+  const unfilteredData = data.filter((node) => node?.spaceId === spaceId);
+  const searchFilteredData = filterTreeByTitle(unfilteredData, debouncedSearch);
+  
+  const [effectiveOpenState, setEffectiveOpenState] = useState<OpenMap>(openTreeNodes);
+  
+  useEffect(() => {
+    if (debouncedSearch.trim()) {
+      const ancestorIds = getAncestorIdsToOpen(unfilteredData, debouncedSearch);
+      const searchOpenState: OpenMap = {};
+      ancestorIds.forEach((id) => {
+        searchOpenState[id] = true;
+      });
+      setEffectiveOpenState({ ...openTreeNodes, ...searchOpenState });
+    } else {
+      setEffectiveOpenState(openTreeNodes);
+    }
+  }, [debouncedSearch, openTreeNodes, unfilteredData]);
+
+  const displayData = debouncedSearch.trim() ? searchFilteredData : unfilteredData;
+  const scrollListenerRef = useRef<{ element: HTMLElement | null; remove: () => void }>({ element: null, remove: () => {} });
+
+  const getScrollContainer = useCallback((): HTMLElement | null => {
+    if (!rootElement.current) return null;
+    const treeElement = rootElement.current.querySelector('[role="tree"]');
+    if (treeElement) {
+      let parent: HTMLElement | null = treeElement.parentElement;
+      while (parent) {
+        const style = window.getComputedStyle(parent);
+        if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+          return parent;
+        }
+        parent = parent.parentElement;
+      }
+    }
+    return rootElement.current.querySelector('[style*="overflow"]') as HTMLElement || rootElement.current;
+  }, []);
+
+  const setupScrollListener = useCallback(() => {
+    const container = getScrollContainer();
+    if (container && container !== scrollListenerRef.current.element) {
+      scrollListenerRef.current.remove();
+      
+      const handleScroll = () => {
+        if (!debouncedSearch.trim()) {
+          setTreeStateForSpace({
+            spaceId,
+            updates: { scrollTop: container.scrollTop },
+          });
+        }
+      };
+
+      container.addEventListener('scroll', handleScroll, { passive: true });
+      scrollListenerRef.current = {
+        element: container,
+        remove: () => {
+          container.removeEventListener('scroll', handleScroll);
+        },
+      };
+
+      if (savedState.scrollTop > 0 && !debouncedSearch.trim()) {
+        requestAnimationFrame(() => {
+          container.scrollTop = savedState.scrollTop;
+        });
+      }
+    }
+  }, [getScrollContainer, savedState.scrollTop, debouncedSearch, spaceId, setTreeStateForSpace]);
+
+  useEffect(() => {
+    if (isRootReady && isDataLoaded) {
+      const timer = setTimeout(() => {
+        setupScrollListener();
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [isRootReady, isDataLoaded, setupScrollListener]);
+
   useEffect(() => {
     return () => {
+      scrollListenerRef.current.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      saveOpenState();
+      scrollListenerRef.current.remove();
       // @ts-ignore
       setTreeApi(null);
     };
-  }, [setTreeApi]);
+  }, [setTreeApi, saveOpenState]);
 
-  const filteredData = data.filter((node) => node?.spaceId === spaceId);
+  const handleToggle = () => {
+    const newOpenState = treeApiRef.current?.openState;
+    if (newOpenState) {
+      setOpenTreeNodes(newOpenState);
+      if (!debouncedSearch.trim()) {
+        setTreeStateForSpace({
+          spaceId,
+          updates: { openState: newOpenState },
+        });
+      }
+    }
+  };
+
+  const NodeWithSearch = (props: NodeRendererProps<any>) => (
+    <Node {...props} searchTerm={debouncedSearch} />
+  );
 
   return (
     <div ref={mergedRef} className={classes.treeContainer}>
-      {isDataLoaded && filteredData.length === 0 && (
+      {isDataLoaded && (
+        <div className={classes.searchContainer}>
+          <TextInput
+            size="xs"
+            placeholder={t("Search pages...")}
+            leftSection={<IconSearch size={14} />}
+            rightSection={
+              searchInput ? (
+                <ActionIcon
+                  size="xs"
+                  variant="subtle"
+                  onClick={() => setSearchInput("")}
+                >
+                  <IconX size={14} />
+                </ActionIcon>
+              ) : null
+            }
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.currentTarget.value)}
+          />
+        </div>
+      )}
+      
+      {isDataLoaded && displayData.length === 0 && (
         <Text size="xs" c="dimmed" py="xs" px="sm">
-          {t("No pages yet")}
+          {debouncedSearch.trim() ? t("No matching pages") : t("No pages yet")}
         </Text>
       )}
+      
       {isRootReady && rootElement.current && (
         <Tree
-          data={filteredData}
+          data={displayData}
           disableDrag={
             readOnly
               ? true
@@ -273,19 +453,21 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
           rowHeight={30}
           overscanCount={10}
           dndRootElement={rootElement.current}
-          onToggle={() => {
-            setOpenTreeNodes(treeApiRef.current?.openState);
-          }}
-          initialOpenState={openTreeNodes}
+          onToggle={handleToggle}
+          initialOpenState={effectiveOpenState}
         >
-          {Node}
+          {NodeWithSearch}
         </Tree>
       )}
     </div>
   );
 }
 
-function Node({ node, style, dragHandle, tree }: NodeRendererProps<any>) {
+interface NodeProps extends NodeRendererProps<any> {
+  searchTerm?: string;
+}
+
+function Node({ node, style, dragHandle, tree, searchTerm = "" }: NodeProps) {
   const { t } = useTranslation();
   const updatePageMutation = useUpdatePageMutation();
   const [treeData, setTreeData] = useAtom(treeDataAtom);
@@ -433,7 +615,9 @@ function Node({ node, style, dragHandle, tree }: NodeRendererProps<any>) {
           />
         </div>
 
-        <span className={classes.text}>{node.data.name || t("untitled")}</span>
+        <span className={classes.text}>
+          {highlightText(node.data.name || t("untitled"), searchTerm)}
+        </span>
 
         <div className={classes.actions}>
           <NodeMenu node={node} treeApi={tree} spaceId={node.data.spaceId} />
