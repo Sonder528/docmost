@@ -156,19 +156,33 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
     pageId: extractPageSlugId(pageSlug),
   });
 
-  const saveOpenState = useCallback(() => {
+  const saveStateForSpace = useCallback((spaceIdToSave: string) => {
     if (treeApiRef.current?.openState) {
       setTreeStateForSpace({
-        spaceId,
+        spaceId: spaceIdToSave,
         updates: { openState: treeApiRef.current.openState },
       });
     }
-  }, [spaceId, setTreeStateForSpace]);
+    const scrollContainer = scrollListenerRef.current.element;
+    if (scrollContainer) {
+      setTreeStateForSpace({
+        spaceId: spaceIdToSave,
+        updates: { scrollTop: scrollContainer.scrollTop },
+      });
+    }
+  }, [setTreeStateForSpace]);
 
   useEffect(() => {
+    const currentSpaceId = spaceId;
+    
     setIsDataLoaded(false);
     setSearchInput("");
-  }, [spaceId]);
+
+    return () => {
+      saveStateForSpace(currentSpaceId);
+      scrollListenerRef.current.remove();
+    };
+  }, [spaceId, saveStateForSpace]);
 
   useEffect(() => {
     const savedState = getTreeStateForSpace(spaceId);
@@ -322,9 +336,10 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
       scrollListenerRef.current.remove();
       
       const handleScroll = () => {
+        const currentSpaceId = spaceIdRef.current;
         if (!debouncedSearch.trim()) {
           setTreeStateForSpace({
-            spaceId,
+            spaceId: currentSpaceId,
             updates: { scrollTop: container.scrollTop },
           });
         }
@@ -338,14 +353,15 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
         },
       };
 
-      const currentState = getTreeStateForSpace(spaceId);
+      const currentSpaceId = spaceIdRef.current;
+      const currentState = getTreeStateForSpace(currentSpaceId);
       if (currentState.scrollTop !== undefined && !debouncedSearch.trim()) {
         requestAnimationFrame(() => {
           container.scrollTop = currentState.scrollTop;
         });
       }
     }
-  }, [getScrollContainer, getTreeStateForSpace, debouncedSearch, spaceId, setTreeStateForSpace]);
+  }, [getScrollContainer, getTreeStateForSpace, debouncedSearch, setTreeStateForSpace]);
 
   useEffect(() => {
     if (isRootReady && isDataLoaded) {
@@ -363,21 +379,23 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
   }, []);
 
   useEffect(() => {
+    const finalSpaceId = spaceId;
     return () => {
-      saveOpenState();
+      saveStateForSpace(finalSpaceId);
       scrollListenerRef.current.remove();
       // @ts-ignore
       setTreeApi(null);
     };
-  }, [setTreeApi, saveOpenState]);
+  }, [setTreeApi, saveStateForSpace, spaceId]);
 
   const handleToggle = () => {
     const newOpenState = treeApiRef.current?.openState;
+    const currentSpaceId = spaceIdRef.current;
     if (newOpenState) {
       setOpenTreeNodes(newOpenState);
       if (!debouncedSearch.trim()) {
         setTreeStateForSpace({
-          spaceId,
+          spaceId: currentSpaceId,
           updates: { openState: newOpenState },
         });
       }
@@ -421,6 +439,7 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
       
       {isRootReady && rootElement.current && (
         <Tree
+          key={spaceId}
           data={displayData}
           disableDrag={
             readOnly
