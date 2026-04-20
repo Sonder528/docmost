@@ -39,7 +39,6 @@ import {
   treeDataAtom,
   getTreeStateForSpaceAtom,
   setTreeStateForSpaceAtom,
-  treeSearchTermAtom,
 } from "@/features/page/tree/atoms/tree-data-atom.ts";
 import clsx from "clsx";
 import EmojiPicker from "@/components/ui/emoji-picker.tsx";
@@ -50,7 +49,6 @@ import {
   buildTreeWithChildren,
   filterTreeByTitle,
   getAncestorIdsToOpen,
-  getMatchingNodeIds,
   mergeRootTrees,
   updateTreeNodeIcon,
 } from "@/features/page/tree/utils/utils.ts";
@@ -340,13 +338,14 @@ export default function SpaceTree({ spaceId, readOnly }: SpaceTreeProps) {
         },
       };
 
-      if (savedState.scrollTop > 0 && !debouncedSearch.trim()) {
+      const currentState = getTreeStateForSpace(spaceId);
+      if (currentState.scrollTop !== undefined && !debouncedSearch.trim()) {
         requestAnimationFrame(() => {
-          container.scrollTop = savedState.scrollTop;
+          container.scrollTop = currentState.scrollTop;
         });
       }
     }
-  }, [getScrollContainer, savedState.scrollTop, debouncedSearch, spaceId, setTreeStateForSpace]);
+  }, [getScrollContainer, getTreeStateForSpace, debouncedSearch, spaceId, setTreeStateForSpace]);
 
   useEffect(() => {
     if (isRootReady && isDataLoaded) {
